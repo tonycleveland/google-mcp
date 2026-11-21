@@ -1,0 +1,70 @@
+/**
+ * One-time setup: run `npm run authorize`, sign in with the Google account
+ * that owns/manages the GSC property, GA4 property, and GBP location, then
+ * grant the requested scopes. The resulting refresh token is cached to
+ * TOKEN_PATH so the MCP server itself never needs a browser.
+ */
+import { createServer } from "node:http";
+import { exec } from "node:child_process";
+import { config } from "../src/config.js";
+import { createOAuth2Client, persistToken } from "../src/auth.js";
+
+const client = createOAuth2Client();
+
+const authUrl = client.generateAuthUrl({
+  access_type: "offline",
+  prompt: "consent",
+  scope: config.scopes,
+});
+
+const port = Number(new URL(config.redirectUri).port);
+
+const server = createServer(async (req, res) => {
+  if (!req.url?.startsWith("/oauth2callback")) {
+    res.writeHead(404).end();
+    return;
+  }
+
+  const url = new URL(req.url, config.redirectUri);
+  const code = url.searchParams.get("code");
+  const error = url.searchParams.get("error");
+
+  if (error) {
+    res.writeHead(400, { "Content-Type": "text/plain" }).end(`Auth error: ${error}`);
+    console.error(`Authorization failed: ${error}`);
+    server.close();
+    process.exit(1);
+  }
+
+  if (!code) {
+    res.writeHead(400, { "Content-Type": "text/plain" }).end("Missing code");
+    return;
+  }
+
+  try {
+    const { tokens } = await client.getToken(code);
+    persistToken(tokens);
+    res
+      .writeHead(200, { "Content-Type": "text/plain" })
+      .end("Authorized. You can close this tab and return to the terminal.");
+    console.log(`Saved token to ${config.tokenPath}`);
+  } catch (err) {
+    res.writeHead(500, { "Content-Type": "text/plain" }).end("Token exchange failed");
+    console.error(err);
+  } finally {
+    server.close();
+    process.exit(0);
+  }
+});
+
+server.listen(port, () => {
+  console.log("Opening browser for Google sign-in...");
+  console.log(authUrl);
+  const opener =
+    process.platform === "win32"
+      ? `start "" "${authUrl}"`
+      : process.platform === "darwin"
+        ? `open "${authUrl}"`
+        : `xdg-open "${authUrl}"`;
+  exec(opener);
+});
