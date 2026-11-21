@@ -96,6 +96,38 @@ Add to your Claude Desktop config (`%APPDATA%\Claude\claude_desktop_config.json`
 
 Restart Claude Desktop. The `gsc_*`, `ga4_*`, and `gbp_*` tools should appear.
 
+## 4. Deploying for production
+
+This is a single-tenant, stdio-only server — "production" doesn't mean standing up a public endpoint, it means making the local setup durable enough that it doesn't silently break weeks later. There's no separate prod environment to push to; you harden the same machine setup above.
+
+### Secrets
+
+- **Never commit OAuth credentials.** `.env` and `token.json` are gitignored, but the downloaded `client_secret_*.json` from Cloud Console is not — delete it from the project directory after copying its client ID/secret into `.env` (or move it outside the repo entirely). Only `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` in `.env` are actually read by the code.
+- If a `client_secret_*.json` or any real token has ever been committed, treat it as compromised: rotate it in Cloud Console (Credentials → reset client secret) even if the repo is private, then purge it from git history (not just a new commit deleting it).
+- Keep `token.json` readable only by your own OS account — it's a long-lived refresh token with read access to your Search Console, GA4, and GBP data.
+
+### OAuth consent screen: move out of Testing
+
+While the consent screen is in **Testing** status, Google expires refresh tokens after **7 days**, regardless of activity. That's fine for development but will silently break a long-running setup — `gsc_*`/`ga4_*`/`gbp_*` calls will start failing with invalid_grant and you'll have to re-run `npm run authorize` interactively.
+
+For a durable deployment:
+1. Go to **APIs & Services → OAuth consent screen** and publish the app (move from Testing to **In production**).
+2. Because this app requests a sensitive scope (`business.manage` for GBP), Google may require a verification review before allowing production status with real users. For a single-user/internal tool this is usually low-friction, but budget time for it — don't assume it's instant.
+3. Once published, refresh tokens issued by `npm run authorize` stop expiring after 7 days (they can still be revoked manually or go stale after ~6 months of total inactivity).
+4. Re-run `npm run authorize` after publishing to mint a fresh, non-expiring refresh token — tokens issued while still in Testing don't retroactively become long-lived.
+
+### Stable builds
+
+- Run `npm run build` and point Claude's MCP config at the compiled `dist/index.js` (as shown above), not `tsx src/index.ts` — avoids requiring `tsx`/TypeScript on the runtime machine and starts faster.
+- Pin your Node version (add an `"engines"` field in `package.json` and use the same major version you tested with) so a future Node upgrade on the machine doesn't change `googleapis`/MCP SDK behavior under you.
+- Tag or note which commit is "live" if you keep iterating on `src/` — since `dist/` is gitignored, two clones can silently run different code until you rebuild.
+
+### Resilience
+
+- Claude Desktop/Code spawns this process per-session over stdio — there's no long-running daemon to keep alive or restart. The main failure modes in practice are: expired/revoked token (see above), GBP quota limits, and Cloud Console API access being revoked.
+- Back up `token.json` and `.env` somewhere other than the repo (password manager, encrypted volume) — if you lose the machine or the file, you must redo the interactive `npm run authorize` flow (needs a browser and the original Google account).
+- If you ever move this to run somewhere headless (a server with no browser), you can't run `npm run authorize` there directly — authorize on a machine with a browser first, then copy the resulting `token.json` over.
+
 ## Notes / known caveats
 
 - **Token refresh** is automatic — `google-auth-library` silently refreshes the access token using the cached refresh token and `auth.ts` persists the new one back to `token.json`. You should only need to run `npm run authorize` again if you revoke access or the refresh token is invalidated.
