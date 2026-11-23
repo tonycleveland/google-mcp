@@ -44,6 +44,23 @@ function accountNameFromLocation(locationName: string): string {
   return match[0];
 }
 
+// Reviews, posts and media exist only in the legacy My Business API v4, which
+// has no typed client in googleapis, so call it through the shared OAuth client.
+async function v4Get(path: string, params: Record<string, unknown>) {
+  const { auth } = clients();
+  const defined = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined));
+  const { data } = await auth.request({
+    url: `https://mybusiness.googleapis.com/v4/${path}`,
+    params: Object.keys(defined).length ? defined : undefined,
+  });
+  return data;
+}
+
+const pageTokenSchema = z
+  .string()
+  .optional()
+  .describe("nextPageToken from a previous call, to fetch the next page.");
+
 function json(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
 }
@@ -158,16 +175,48 @@ export function registerBusinessProfileTools(server: McpServer) {
       title: "List reviews for a location",
       description:
         "List customer reviews (rating, comment, reviewer, reply) for a business location. Uses the legacy My Business API v4 review endpoint via a raw authorized request, since it isn't in newer typed Business Profile APIs.",
-      inputSchema: { locationName: locationNameSchema, pageSize: z.number().int().min(1).max(50).optional() },
+      inputSchema: {
+        locationName: locationNameSchema,
+        pageSize: z.number().int().min(1).max(50).optional(),
+        pageToken: pageTokenSchema,
+      },
     },
-    async ({ locationName, pageSize }) => {
-      const { auth } = clients();
-      const name = resolveLocationName(locationName);
-      const { data } = await auth.request({
-        url: `https://mybusiness.googleapis.com/v4/${name}/reviews`,
-        params: pageSize ? { pageSize } : undefined,
-      });
-      return json(data);
+    async ({ locationName, pageSize, pageToken }) =>
+      json(await v4Get(`${resolveLocationName(locationName)}/reviews`, { pageSize, pageToken })),
+  );
+
+  server.registerTool(
+    "gbp_list_posts",
+    {
+      title: "List posts for a location",
+      description:
+        "List the location's Google Business Profile posts (updates, offers, events): summary, call-to-action, media, state, create/update times and search URL. Uses the legacy My Business API v4.",
+      inputSchema: {
+        locationName: locationNameSchema,
+        pageSize: z.number().int().min(1).max(100).optional(),
+        pageToken: pageTokenSchema,
+      },
+    },
+    async ({ locationName, pageSize, pageToken }) =>
+      json(await v4Get(`${resolveLocationName(locationName)}/localPosts`, { pageSize, pageToken })),
+  );
+
+  server.registerTool(
+    "gbp_list_media",
+    {
+      title: "List photos and videos for a location",
+      description:
+        "List photos and videos on the location. source \"owner\" (default) returns media the business uploaded, with category (COVER, PROFILE, EXTERIOR, AT_WORK, TEAMS, ...), dimensions, create time, view count and URLs. source \"customer\" returns media uploaded by customers. Uses the legacy My Business API v4.",
+      inputSchema: {
+        locationName: locationNameSchema,
+        source: z.enum(["owner", "customer"]).optional().describe('Whose media to list. Defaults to "owner".'),
+        pageSize: z.number().int().min(1).max(2500).optional(),
+        pageToken: pageTokenSchema,
+      },
+    },
+    async ({ locationName, source, pageSize, pageToken }) => {
+      const suffix = source === "customer" ? "media/customers" : "media";
+      return json(await v4Get(`${resolveLocationName(locationName)}/${suffix}`, { pageSize, pageToken }));
     },
   );
 }

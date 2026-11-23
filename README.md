@@ -23,6 +23,8 @@ Runs locally as a stdio MCP server (Node.js), launched directly by Claude Deskto
 - `gbp_get_location` — address, phone, hours, categories
 - `gbp_get_performance_metrics` — views, searches, calls, website clicks, direction requests
 - `gbp_list_reviews` — rating, comment, reply (see caveat below)
+- `gbp_list_posts` — updates, offers, events: summary, call-to-action, state (LIVE/REJECTED), media (see caveat below)
+- `gbp_list_media` — owner photos/videos with category and view count, or customer-uploaded media with `source: "customer"` (see caveat below)
 
 All tools are read-only. `GSC_SITE_URL`, `GA4_PROPERTY_ID`, and `GBP_LOCATION_NAME` in `.env` are used as defaults so you don't have to pass an ID on every call, but every tool also accepts an explicit override.
 
@@ -131,5 +133,5 @@ For a durable deployment:
 ## Notes / known caveats
 
 - **Token refresh** is automatic — `google-auth-library` silently refreshes the access token using the cached refresh token and `auth.ts` persists the new one back to `token.json`. You should only need to run `npm run authorize` again if you revoke access or the refresh token is invalidated.
-- **`gbp_list_reviews`** uses the legacy My Business API v4 (`mybusiness.googleapis.com/v4/.../reviews`) via a raw authorized request, because review read/reply was never ported into the newer typed Business Profile APIs bundled in the `googleapis` npm package. Google has been deprecating parts of v4 over time — if this 404s/403s after you get GBP access approved, that endpoint may have been fully sunset by the time you read this; everything else in `gbp_*` uses the current, supported APIs.
+- **`gbp_list_reviews`, `gbp_list_posts` and `gbp_list_media`** use the legacy My Business API v4 (`mybusiness.googleapis.com/v4/.../reviews`, `/localPosts`, `/media`) via a raw authorized request, because reviews, posts and media were never ported into the newer typed Business Profile APIs bundled in the `googleapis` npm package. Google has been deprecating parts of v4 over time — if this 404s/403s after you get GBP access approved, that endpoint may have been fully sunset by the time you read this; everything else in `gbp_*` uses the current, supported APIs.
 - **Scopes**: GSC and GA4 use `.readonly` scopes. GBP has no readonly scope — `business.manage` is the only option Google offers, even though we only ever call read methods here. If you want to restrict this further later, Google Cloud's IAM-level restrictions don't apply to end-user OAuth scopes, so the only way to narrow it is to not add `business.manage` at all (and drop the `gbp_*` tools).
