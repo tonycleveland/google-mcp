@@ -29,6 +29,13 @@ function resolveLocationName(locationName?: string): string {
   return resolved;
 }
 
+// The v1 Business Information and Performance APIs address a location as
+// "locations/{id}"; only the legacy v4 API (reviews) and the account-scoped
+// list endpoint use "accounts/{accountId}/locations/{id}".
+function bareLocationName(locationName: string): string {
+  return locationName.replace(/^accounts\/[^/]+\//, "");
+}
+
 function accountNameFromLocation(locationName: string): string {
   const match = locationName.match(/^accounts\/[^/]+/);
   if (!match) {
@@ -91,9 +98,9 @@ export function registerBusinessProfileTools(server: McpServer) {
     async ({ locationName }) => {
       const { businessInfo } = clients();
       const { data } = await businessInfo.locations.get({
-        name: resolveLocationName(locationName),
+        name: bareLocationName(resolveLocationName(locationName)),
         readMask:
-          "name,title,storefrontAddress,phoneNumbers,websiteUri,regularHours,specialHours,categories,profile,metadata,openInfo",
+          "name,title,storefrontAddress,phoneNumbers,websiteUri,regularHours,specialHours,categories,profile,metadata,openInfo,serviceArea,serviceItems",
       });
       return json(data);
     },
@@ -130,7 +137,7 @@ export function registerBusinessProfileTools(server: McpServer) {
       const { performance } = clients();
       const [sy, sm, sd] = startDate.split("-").map(Number);
       const [ey, em, ed] = endDate.split("-").map(Number);
-      const name = resolveLocationName(locationName).replace(/^accounts\/[^/]+\//, "");
+      const name = bareLocationName(resolveLocationName(locationName));
       const { data } = await performance.locations.getDailyMetricsTimeSeries({
         name,
         dailyMetric,
