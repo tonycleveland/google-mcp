@@ -4,11 +4,16 @@
   "description": "Self-hosted MCP server exposing Google Search Console, Google Analytics (GA4), and Google Business Profile to Claude",
   "type": "module",
   "main": "dist/index.js",
+  "engines": {
+    "node": ">=24 <25"
+  },
   "scripts": {
     "build": "tsc",
     "authorize": "tsx scripts/authorize.ts",
     "start": "node dist/index.js",
-    "dev": "tsx src/index.ts"
+    "dev": "tsx src/index.ts",
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

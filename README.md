@@ -86,18 +86,18 @@ This opens your browser, has you sign in with the Google account that manages th
 npm run build
 ```
 
-Add to your Claude Desktop config (`%APPDATA%\Claude\claude_desktop_config.json`):
+Point Claude at the **production copy** (`C:\Apps\google-mcp`), not the dev copy. See [Dev and prod copies](#dev-and-prod-copies). For Claude Desktop, add to `%APPDATA%\Claude\claude_desktop_config.json`:
 
 ```json
 {
   "mcpServers": {
     "google": {
       "command": "node",
-      "args": ["C:\\Users\\tonyc\\Source\\google-mcp\\dist\\index.js"],
+      "args": ["C:\\Apps\\google-mcp\\dist\\index.js"],
       "env": {
         "GOOGLE_CLIENT_ID": "...",
         "GOOGLE_CLIENT_SECRET": "...",
-        "TOKEN_PATH": "C:\\Users\\tonyc\\Source\\google-mcp\\token.json",
+        "TOKEN_PATH": "C:\\Apps\\google-mcp\\token.json",
         "GSC_SITE_URL": "https://example.com/",
         "GA4_PROPERTY_ID": "123456789",
         "GBP_LOCATION_NAME": "accounts/.../locations/..."
@@ -113,7 +113,27 @@ Restart Claude Desktop. The `gsc_*`, `ga4_*`, and `gbp_*` tools should appear.
 
 ## 4. Deploying for production
 
-This is a single-tenant, stdio-only server — "production" doesn't mean standing up a public endpoint, it means making the local setup durable enough that it doesn't silently break weeks later. There's no separate prod environment to push to; you harden the same machine setup above.
+This is a single-tenant, stdio-only server — "production" doesn't mean standing up a public endpoint, it means making the local setup durable enough that it doesn't silently break weeks later. There's no remote environment to push to. Instead you harden the machine setup above and keep a separate production copy for Claude to run.
+
+### Dev and prod copies
+
+There are two clones of this repo on the machine:
+
+| Copy | Path | Purpose |
+|---|---|---|
+| Dev | `C:\Users\tonyc\Source\google-mcp` | Where you edit and run `npm run dev` / `npm test`. Has its own `.env` and `token.json`. |
+| Prod | `C:\Apps\google-mcp` | What Claude's MCP config launches (`dist\index.js`). Changes only by pulling tested commits. |
+
+To release a change, commit and push from dev, then in prod run:
+
+```powershell
+git pull
+npm ci
+npm test
+npm run build
+```
+
+Then restart Claude so it respawns the server. Prod only ever runs committed code, so `git log -1` in `C:\Apps\google-mcp` shows exactly what's live.
 
 ### Secrets
 
@@ -134,14 +154,35 @@ For a durable deployment:
 ### Stable builds
 
 - Run `npm run build` and point Claude's MCP config at the compiled `dist/index.js` (as shown above), not `tsx src/index.ts` — avoids requiring `tsx`/TypeScript on the runtime machine and starts faster.
-- Pin your Node version (add an `"engines"` field in `package.json` and use the same major version you tested with) so a future Node upgrade on the machine doesn't change `googleapis`/MCP SDK behavior under you.
-- Tag or note which commit is "live" if you keep iterating on `src/` — since `dist/` is gitignored, two clones can silently run different code until you rebuild.
+- `"engines"` in `package.json` pins Node to 24.x, the version this was tested on. Before moving to a new Node major, run `npm test` on it in dev, then widen the range.
+- `dist/` is gitignored, so always run `npm run build` in prod after pulling. Until you rebuild, prod keeps running the old code.
 
 ### Resilience
 
 - Claude Desktop/Code spawns this process per-session over stdio — there's no long-running daemon to keep alive or restart. The main failure modes in practice are: expired/revoked token (see above), GBP quota limits, and Cloud Console API access being revoked.
 - Back up `token.json` and `.env` somewhere other than the repo (password manager, encrypted volume) — if you lose the machine or the file, you must redo the interactive `npm run authorize` flow (needs a browser and the original Google account).
 - If you ever move this to run somewhere headless (a server with no browser), you can't run `npm run authorize` there directly — authorize on a machine with a browser first, then copy the resulting `token.json` over.
+
+## Testing
+
+```powershell
+npm test
+```
+
+The tests use Node's built-in test runner (via `tsx`). None of them call a real Google API.
+- `test/errors.test.ts` checks how Google API failures are turned into tool error messages.
+- `test/server.test.ts` starts the real server over stdio with dummy credentials and no token. It checks that all 27 tools register, and that a tool call without a token returns an error result rather than crashing.
+
+GitHub Actions (`.github/workflows/ci.yml`) runs typecheck, build and tests on every push to `main` and on every PR.
+
+## Error handling
+
+Every tool is wrapped by `src/errors.ts`, so when a call fails Claude gets an MCP error result that says what to do next, not a raw stack trace:
+- **Expired or revoked refresh token (`invalid_grant`):** says to re-run `npm run authorize` and mentions that Testing mode expires tokens after 7 days.
+- **Disabled API:** says to enable it in Cloud Console.
+- **401, 403, 404 and 429:** each gets its own hint.
+
+The full error is still written to stderr, so it appears in Claude's MCP logs.
 
 ## Notes / known caveats
 
