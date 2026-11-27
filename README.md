@@ -8,21 +8,34 @@ Runs locally as a stdio MCP server (Node.js), launched directly by Claude Deskto
 
 **Search Console**
 - `gsc_list_sites`
-- `gsc_search_analytics_query` — clicks/impressions/CTR/position by query, page, country, device, date
+- `gsc_get_site` — permission level on a property
+- `gsc_search_analytics_query` — clicks/impressions/CTR/position by query, page, country, device, date, search appearance; supports filters (e.g. queries containing a word, pages under a path), paging with `startRow`, and fresh data with `dataState: "all"`
 - `gsc_list_sitemaps`
 - `gsc_inspect_url` — live indexing status for a URL
 
 **Google Analytics (GA4)**
 - `ga4_list_account_summaries`
-- `ga4_run_report` — arbitrary dimensions/metrics over a date range
+- `ga4_get_property` — time zone, currency, industry, service level
+- `ga4_list_property_resources` — data streams, key events (conversions), custom dimensions/metrics, audiences, Google Ads / BigQuery / SA360 / Firebase links
+- `ga4_get_metadata` — every valid dimension and metric (including custom ones), with optional text search
+- `ga4_check_compatibility` — which dimensions and metrics can be combined
+- `ga4_run_report` — arbitrary dimensions/metrics with filters, sorting, paging, and up to 4 date ranges for period-over-period comparison
+- `ga4_batch_run_reports` — up to 5 reports in one call
+- `ga4_run_pivot_report` — cross-tab dimensions (e.g. channel x device)
+- `ga4_run_funnel_report` — step-by-step completion and drop-off (Data API v1alpha)
 - `ga4_run_realtime_report`
 
 **Google Business Profile**
 - `gbp_list_accounts`
 - `gbp_list_locations`
 - `gbp_get_location` — address, phone, hours, categories
-- `gbp_get_performance_metrics` — views, searches, calls, website clicks, direction requests
+- `gbp_get_performance_metrics` — views, searches, calls, website clicks, direction requests; several metrics per call (all by default)
+- `gbp_get_search_keywords` — the search terms that surfaced the listing, with monthly impressions
+- `gbp_get_attributes` — attributes currently set on the listing
+- `gbp_list_available_attributes` — every attribute the listing's category allows, to spot gaps
+- `gbp_list_categories` — search the category list for primary/additional category ideas
 - `gbp_list_reviews` — rating, comment, reply (see caveat below)
+- `gbp_batch_get_reviews` — reviews across several locations in one account (see caveat below)
 - `gbp_list_posts` — updates, offers, events: summary, call-to-action, state (LIVE/REJECTED), media (see caveat below)
 - `gbp_list_media` — owner photos/videos with category and view count, or customer-uploaded media with `source: "customer"` (see caveat below)
 

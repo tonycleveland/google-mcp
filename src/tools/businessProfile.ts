@@ -56,6 +56,31 @@ async function v4Get(path: string, params: Record<string, unknown>) {
   return data;
 }
 
+// batchGetReviews is a read, but v4 exposes it as a POST.
+async function v4Post(path: string, body: Record<string, unknown>) {
+  const { auth } = clients();
+  const { data } = await auth.request({
+    url: `https://mybusiness.googleapis.com/v4/${path}`,
+    method: "POST",
+    data: body,
+  });
+  return data;
+}
+
+const DAILY_METRICS = [
+  "BUSINESS_IMPRESSIONS_DESKTOP_MAPS",
+  "BUSINESS_IMPRESSIONS_DESKTOP_SEARCH",
+  "BUSINESS_IMPRESSIONS_MOBILE_MAPS",
+  "BUSINESS_IMPRESSIONS_MOBILE_SEARCH",
+  "BUSINESS_CONVERSATIONS",
+  "BUSINESS_DIRECTION_REQUESTS",
+  "CALL_CLICKS",
+  "WEBSITE_CLICKS",
+  "BUSINESS_BOOKINGS",
+  "BUSINESS_FOOD_ORDERS",
+  "BUSINESS_FOOD_MENU_CLICKS",
+] as const;
+
 const pageTokenSchema = z
   .string()
   .optional()
@@ -128,36 +153,25 @@ export function registerBusinessProfileTools(server: McpServer) {
     {
       title: "Get Business Profile performance metrics",
       description:
-        "Get daily performance metrics (e.g. views, search impressions, calls, website clicks, direction requests) for a location over a date range.",
+        "Get daily performance metrics (search/maps impressions, calls, website clicks, direction requests, conversations, bookings) for a location over a date range. Fetches several metrics in one call; defaults to all of them.",
       inputSchema: {
         locationName: locationNameSchema,
-        dailyMetric: z
-          .enum([
-            "BUSINESS_IMPRESSIONS_DESKTOP_MAPS",
-            "BUSINESS_IMPRESSIONS_DESKTOP_SEARCH",
-            "BUSINESS_IMPRESSIONS_MOBILE_MAPS",
-            "BUSINESS_IMPRESSIONS_MOBILE_SEARCH",
-            "BUSINESS_CONVERSATIONS",
-            "BUSINESS_DIRECTION_REQUESTS",
-            "CALL_CLICKS",
-            "WEBSITE_CLICKS",
-            "BUSINESS_BOOKINGS",
-            "BUSINESS_FOOD_ORDERS",
-            "BUSINESS_FOOD_MENU_CLICKS",
-          ])
-          .describe("Which metric to fetch."),
+        dailyMetrics: z
+          .array(z.enum(DAILY_METRICS))
+          .min(1)
+          .optional()
+          .describe("Which metrics to fetch. Defaults to all."),
         startDate: z.string().describe("YYYY-MM-DD"),
         endDate: z.string().describe("YYYY-MM-DD"),
       },
     },
-    async ({ locationName, dailyMetric, startDate, endDate }) => {
+    async ({ locationName, dailyMetrics, startDate, endDate }) => {
       const { performance } = clients();
       const [sy, sm, sd] = startDate.split("-").map(Number);
       const [ey, em, ed] = endDate.split("-").map(Number);
-      const name = bareLocationName(resolveLocationName(locationName));
-      const { data } = await performance.locations.getDailyMetricsTimeSeries({
-        name,
-        dailyMetric,
+      const { data } = await performance.locations.fetchMultiDailyMetricsTimeSeries({
+        location: bareLocationName(resolveLocationName(locationName)),
+        dailyMetrics: dailyMetrics ?? [...DAILY_METRICS],
         "dailyRange.startDate.year": sy,
         "dailyRange.startDate.month": sm,
         "dailyRange.startDate.day": sd,
@@ -166,6 +180,144 @@ export function registerBusinessProfileTools(server: McpServer) {
         "dailyRange.endDate.day": ed,
       });
       return json(data);
+    },
+  );
+
+  server.registerTool(
+    "gbp_get_search_keywords",
+    {
+      title: "Get Business Profile search keywords",
+      description:
+        "Get the search terms people used on Google Search and Maps that showed this business, with monthly impression counts, for a range of months. Low-volume terms come back as a threshold (e.g. \"<15\") instead of an exact value.",
+      inputSchema: {
+        locationName: locationNameSchema,
+        startMonth: z.string().regex(/^\d{4}-\d{2}$/).describe("YYYY-MM"),
+        endMonth: z.string().regex(/^\d{4}-\d{2}$/).describe("YYYY-MM"),
+        pageSize: z.number().int().min(1).max(100).optional(),
+        pageToken: pageTokenSchema,
+      },
+    },
+    async ({ locationName, startMonth, endMonth, pageSize, pageToken }) => {
+      const { performance } = clients();
+      const [sy, sm] = startMonth.split("-").map(Number);
+      const [ey, em] = endMonth.split("-").map(Number);
+      const { data } = await performance.locations.searchkeywords.impressions.monthly.list({
+        parent: bareLocationName(resolveLocationName(locationName)),
+        "monthlyRange.startMonth.year": sy,
+        "monthlyRange.startMonth.month": sm,
+        "monthlyRange.endMonth.year": ey,
+        "monthlyRange.endMonth.month": em,
+        pageSize,
+        pageToken,
+      });
+      return json(data);
+    },
+  );
+
+  server.registerTool(
+    "gbp_get_attributes",
+    {
+      title: "Get a location's attributes",
+      description:
+        "Get the attributes currently set on a location (e.g. women-owned, online estimates, wheelchair accessible, payment types, appointment links).",
+      inputSchema: { locationName: locationNameSchema },
+    },
+    async ({ locationName }) => {
+      const { businessInfo } = clients();
+      const { data } = await businessInfo.locations.getAttributes({
+        name: `${bareLocationName(resolveLocationName(locationName))}/attributes`,
+      });
+      return json(data);
+    },
+  );
+
+  server.registerTool(
+    "gbp_list_available_attributes",
+    {
+      title: "List attributes available to a location",
+      description:
+        "List every attribute that can be set on a location given its primary category and region, with value types and allowed values. Compare with gbp_get_attributes to find attributes that are not filled in yet.",
+      inputSchema: {
+        locationName: locationNameSchema,
+        pageSize: z.number().int().min(1).max(200).optional(),
+        pageToken: pageTokenSchema,
+      },
+    },
+    async ({ locationName, pageSize, pageToken }) => {
+      const { businessInfo } = clients();
+      const { data } = await businessInfo.attributes.list({
+        parent: bareLocationName(resolveLocationName(locationName)),
+        pageSize,
+        pageToken,
+      });
+      return json(data);
+    },
+  );
+
+  server.registerTool(
+    "gbp_list_categories",
+    {
+      title: "Search Business Profile categories",
+      description:
+        'Search the Business Profile category list (e.g. "remodel", "contractor") to find category IDs and names worth adding as primary or additional categories. view "FULL" also returns the service types each category offers.',
+      inputSchema: {
+        search: z.string().optional().describe("Text to match against category display names."),
+        regionCode: z.string().optional().default("US").describe("ISO 3166-1 alpha-2 country code."),
+        languageCode: z.string().optional().default("en").describe("BCP 47 language code."),
+        view: z.enum(["BASIC", "FULL"]).optional().default("BASIC"),
+        pageSize: z.number().int().min(1).max(100).optional(),
+        pageToken: pageTokenSchema,
+      },
+    },
+    async ({ search, regionCode, languageCode, view, pageSize, pageToken }) => {
+      const { businessInfo } = clients();
+      const { data } = await businessInfo.categories.list({
+        filter: search ? `displayName=${search}` : undefined,
+        regionCode,
+        languageCode,
+        view,
+        pageSize,
+        pageToken,
+      });
+      return json(data);
+    },
+  );
+
+  server.registerTool(
+    "gbp_batch_get_reviews",
+    {
+      title: "List reviews across several locations",
+      description:
+        "List reviews for several locations in the same account in one call. Uses the legacy My Business API v4.",
+      inputSchema: {
+        locationNames: z
+          .array(z.string())
+          .min(1)
+          .optional()
+          .describe(
+            'Resource names "accounts/{accountId}/locations/{locationId}", all in the same account. Defaults to [GBP_LOCATION_NAME].',
+          ),
+        pageSize: z.number().int().min(1).max(50).optional(),
+        orderBy: z
+          .enum(["updateTime desc", "rating", "rating desc"])
+          .optional()
+          .describe('Defaults to "updateTime desc".'),
+        ignoreRatingOnlyReviews: z.boolean().optional().describe("Skip reviews that have a star rating but no text."),
+        pageToken: pageTokenSchema,
+      },
+    },
+    async ({ locationNames, pageSize, orderBy, ignoreRatingOnlyReviews, pageToken }) => {
+      const names = locationNames ?? [resolveLocationName()];
+      const account = accountNameFromLocation(names[0]);
+      return json(
+        await v4Post(`${account}/locations:batchGetReviews`, {
+          locationNames: names,
+          pageSize,
+          orderBy,
+          ignoreRatingOnlyReviews,
+          pageToken,
+        }),
+      );
     },
   );
 

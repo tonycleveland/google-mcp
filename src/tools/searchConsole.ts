@@ -49,11 +49,25 @@ export function registerSearchConsoleTools(server: McpServer) {
   );
 
   server.registerTool(
+    "gsc_get_site",
+    {
+      title: "Get a Search Console site",
+      description: "Get one Search Console property and the authorized account's permission level on it.",
+      inputSchema: { siteUrl: siteUrlSchema },
+    },
+    async ({ siteUrl }) => {
+      const { webmasters } = clients();
+      const { data } = await webmasters.sites.get({ siteUrl: resolveSiteUrl(siteUrl) });
+      return json(data);
+    },
+  );
+
+  server.registerTool(
     "gsc_search_analytics_query",
     {
       title: "Query Search Console performance data",
       description:
-        "Query clicks/impressions/CTR/position from Search Console's Search Analytics, optionally broken down by query, page, country, device, or date.",
+        "Query clicks/impressions/CTR/position from Search Console's Search Analytics, optionally broken down by query, page, country, device, date, or search appearance, and filtered (e.g. queries containing a word, pages under a path). Page through large result sets with startRow.",
       inputSchema: {
         siteUrl: siteUrlSchema,
         startDate: z.string().describe("YYYY-MM-DD"),
@@ -62,18 +76,70 @@ export function registerSearchConsoleTools(server: McpServer) {
           .array(z.enum(["query", "page", "country", "device", "date", "searchAppearance"]))
           .optional()
           .describe("Fields to break the results down by."),
+        filters: z
+          .array(
+            z.object({
+              dimension: z.enum(["query", "page", "country", "device", "searchAppearance"]),
+              operator: z
+                .enum(["equals", "notEquals", "contains", "notContains", "includingRegex", "excludingRegex"])
+                .optional()
+                .default("equals"),
+              expression: z
+                .string()
+                .describe(
+                  'Value to match. country uses 3-letter ISO codes (e.g. "usa"); device is DESKTOP, MOBILE or TABLET; regex uses RE2 syntax.',
+                ),
+            }),
+          )
+          .optional()
+          .describe("Filters, all of which must match (AND)."),
         rowLimit: z.number().int().min(1).max(25000).optional().default(1000),
+        startRow: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe("Zero-based row offset, for paging past rowLimit."),
         searchType: z
           .enum(["web", "image", "video", "news", "discover", "googleNews"])
           .optional()
           .default("web"),
+        dataState: z
+          .enum(["final", "all"])
+          .optional()
+          .describe('"all" includes fresh, not-yet-finalized data from the last 1-2 days. Defaults to "final".'),
+        aggregationType: z
+          .enum(["auto", "byPage", "byProperty"])
+          .optional()
+          .describe("How to aggregate results. Defaults to auto."),
       },
     },
-    async ({ siteUrl, startDate, endDate, dimensions, rowLimit, searchType }) => {
+    async ({
+      siteUrl,
+      startDate,
+      endDate,
+      dimensions,
+      filters,
+      rowLimit,
+      startRow,
+      searchType,
+      dataState,
+      aggregationType,
+    }) => {
       const { webmasters } = clients();
       const { data } = await webmasters.searchanalytics.query({
         siteUrl: resolveSiteUrl(siteUrl),
-        requestBody: { startDate, endDate, dimensions, rowLimit, searchType },
+        requestBody: {
+          startDate,
+          endDate,
+          dimensions,
+          rowLimit,
+          startRow,
+          searchType,
+          dataState,
+          aggregationType,
+          dimensionFilterGroups: filters?.length ? [{ groupType: "and", filters }] : undefined,
+        },
       });
       return json(data);
     },
