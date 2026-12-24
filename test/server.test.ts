@@ -84,6 +84,16 @@ test("every tool has a description", async () => {
   for (const t of tools) assert.ok(t.description, `${t.name} has no description`);
 });
 
+test("no tool name suggests a write/mutating operation", async () => {
+  // This server's entire security model rests on every tool being read-only
+  // (see README). Flag any future addition that looks like it writes data.
+  const writeVerbs = /\b(create|update|delete|remove|insert|write|post|reply|send|set)\b/i;
+  const { tools } = await client.listTools();
+  for (const t of tools) {
+    assert.ok(!writeVerbs.test(t.name), `${t.name} looks like a write operation`);
+  }
+});
+
 test("a tool call without a token returns an actionable error result, not a crash", async () => {
   const result = await client.callTool({ name: "gsc_list_sites", arguments: {} });
   assert.equal(result.isError, true);

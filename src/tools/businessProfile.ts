@@ -21,23 +21,38 @@ const locationNameSchema = z
     'Resource name "accounts/{accountId}/locations/{locationId}". Defaults to GBP_LOCATION_NAME from .env if omitted.',
   );
 
+// Resource names are spliced directly into request URLs below (v4Get/v4Post,
+// and the account-scoped list endpoint), so they're validated against this
+// exact shape rather than passed through as arbitrary strings.
+const LOCATION_NAME_PATTERN = /^accounts\/[^/?#]+\/locations\/[^/?#]+$/;
+const ACCOUNT_NAME_PATTERN = /^accounts\/[^/?#]+$/;
+
 function resolveLocationName(locationName?: string): string {
   const resolved = locationName ?? config.gbpLocationName;
   if (!resolved) {
     throw new Error("No locationName provided and GBP_LOCATION_NAME is not set in .env");
   }
+  if (!LOCATION_NAME_PATTERN.test(resolved)) {
+    throw new Error(`locationName must look like "accounts/{accountId}/locations/{locationId}", got "${resolved}"`);
+  }
   return resolved;
+}
+
+function assertValidAccountName(accountName: string): void {
+  if (!ACCOUNT_NAME_PATTERN.test(accountName)) {
+    throw new Error(`accountName must look like "accounts/{accountId}", got "${accountName}"`);
+  }
 }
 
 // The v1 Business Information and Performance APIs address a location as
 // "locations/{id}"; only the legacy v4 API (reviews) and the account-scoped
 // list endpoint use "accounts/{accountId}/locations/{id}".
 function bareLocationName(locationName: string): string {
-  return locationName.replace(/^accounts\/[^/]+\//, "");
+  return locationName.replace(/^accounts\/[^/?#]+\//, "");
 }
 
 function accountNameFromLocation(locationName: string): string {
-  const match = locationName.match(/^accounts\/[^/]+/);
+  const match = locationName.match(/^accounts\/[^/?#]+/);
   if (!match) {
     throw new Error(`Could not derive account name from "${locationName}"`);
   }
@@ -120,6 +135,7 @@ export function registerBusinessProfileTools(server: McpServer) {
       },
     },
     async ({ accountName }) => {
+      if (accountName) assertValidAccountName(accountName);
       const { businessInfo } = clients();
       const parent = accountName ?? accountNameFromLocation(resolveLocationName());
       const { data } = await businessInfo.accounts.locations.list({

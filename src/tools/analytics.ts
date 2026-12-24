@@ -24,7 +24,13 @@ function resolvePropertyName(propertyId?: string): string {
   if (!resolved) {
     throw new Error("No propertyId provided and GA4_PROPERTY_ID is not set in .env");
   }
-  return `properties/${resolved.replace(/^properties\//, "")}`;
+  // Spliced directly into a URL in ga4_run_funnel_report below, so enforce
+  // the numeric shape rather than passing an arbitrary string through.
+  const id = resolved.replace(/^properties\//, "");
+  if (!/^\d+$/.test(id)) {
+    throw new Error(`propertyId must be numeric, got "${resolved}"`);
+  }
+  return `properties/${id}`;
 }
 
 function json(data: unknown) {

@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, chmodSync } from "node:fs";
 import { google } from "googleapis";
 import { config } from "./config.js";
 
@@ -31,8 +31,15 @@ function loadTokenFromDisk(): Credentials {
   return JSON.parse(readFileSync(config.tokenPath, "utf-8"));
 }
 
+// mode only applies when the file is newly created, so chmod explicitly too
+// in case an existing token.json was left with looser permissions.
 function persistToken(tokens: Credentials): void {
-  writeFileSync(config.tokenPath, JSON.stringify(tokens, null, 2), "utf-8");
+  writeFileSync(config.tokenPath, JSON.stringify(tokens, null, 2), { encoding: "utf-8", mode: 0o600 });
+  try {
+    chmodSync(config.tokenPath, 0o600);
+  } catch {
+    // Best effort - e.g. not supported on this filesystem.
+  }
 }
 
 /** Returns a single shared, auto-refreshing OAuth2 client for all Google API calls. */

@@ -210,8 +210,12 @@ npm test
 ```
 
 The tests use Node's built-in test runner (via `tsx`). None of them call a real Google API.
+- `test/config.test.ts` checks required/optional env var handling in `src/config.ts`.
+- `test/auth.test.ts` checks token loading, caching, refresh persistence, and that `token.json` is written owner-only (POSIX).
+- `test/authorize.test.ts` checks the one-time OAuth setup script's callback validation, including the CSRF `state` check.
 - `test/errors.test.ts` checks how Google API failures are turned into tool error messages.
-- `test/server.test.ts` starts the real server over stdio with dummy credentials and no token. It checks that all 27 tools register, and that a tool call without a token returns an error result rather than crashing.
+- `test/server.test.ts` starts the real server over stdio with dummy credentials and no token. It checks that all 27 tools register, that none look like a write/mutating operation, and that a tool call without a token returns an error result rather than crashing.
+- `test/toolValidation.test.ts` checks that malformed resource identifiers (e.g. a GBP location name or GA4 property ID with an injected `?`/`#`) are rejected before any request is built, using a locally-loadable but fake token so no test ever reaches a real Google API.
 
 ## 7. Error handling
 
