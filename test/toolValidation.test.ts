@@ -120,3 +120,54 @@ test("ga4_run_funnel_report rejects a non-numeric propertyId", async () => {
   assert.equal(result.isError, true);
   assert.match(textOf(result), /propertyId must be numeric/);
 });
+
+// The tools above share resolveLocationName/resolvePropertyName with every
+// other gbp_*/ga4_* tool that takes a locationName or propertyId. These
+// cases make sure each of the remaining ones actually calls that validation
+// too, rather than relying on it by inference.
+const BAD_LOCATION = "not-a-valid-resource-name";
+const BAD_PROPERTY = "123/../other";
+
+const locationValidationCases: Array<{ tool: string; args: Record<string, unknown> }> = [
+  { tool: "gbp_get_performance_metrics", args: { locationName: BAD_LOCATION, startDate: "2024-01-01", endDate: "2024-01-02" } },
+  { tool: "gbp_get_search_keywords", args: { locationName: BAD_LOCATION, startMonth: "2024-01", endMonth: "2024-02" } },
+  { tool: "gbp_get_attributes", args: { locationName: BAD_LOCATION } },
+  { tool: "gbp_list_available_attributes", args: { locationName: BAD_LOCATION } },
+  { tool: "gbp_list_reviews", args: { locationName: BAD_LOCATION } },
+  { tool: "gbp_list_posts", args: { locationName: BAD_LOCATION } },
+  { tool: "gbp_list_media", args: { locationName: BAD_LOCATION } },
+];
+
+for (const { tool, args } of locationValidationCases) {
+  test(`${tool} rejects a malformed locationName before making a request`, async () => {
+    const result = await client.callTool({ name: tool, arguments: args });
+    assert.equal(result.isError, true);
+    assert.match(textOf(result), /locationName must look like/);
+  });
+}
+
+const propertyValidationCases: Array<{ tool: string; args: Record<string, unknown> }> = [
+  { tool: "ga4_batch_run_reports", args: { propertyId: BAD_PROPERTY, reports: [{ metrics: [] }] } },
+  {
+    tool: "ga4_run_pivot_report",
+    args: {
+      propertyId: BAD_PROPERTY,
+      dateRanges: [{ startDate: "7daysAgo", endDate: "today" }],
+      dimensions: ["x"],
+      metrics: ["y"],
+      pivots: [{ fieldNames: ["x"], limit: 1 }],
+    },
+  },
+  { tool: "ga4_check_compatibility", args: { propertyId: BAD_PROPERTY } },
+  { tool: "ga4_get_property", args: { propertyId: BAD_PROPERTY } },
+  { tool: "ga4_list_property_resources", args: { propertyId: BAD_PROPERTY, resource: "dataStreams" } },
+  { tool: "ga4_run_realtime_report", args: { propertyId: BAD_PROPERTY, metrics: [] } },
+];
+
+for (const { tool, args } of propertyValidationCases) {
+  test(`${tool} rejects a non-numeric propertyId before making a request`, async () => {
+    const result = await client.callTool({ name: tool, arguments: args });
+    assert.equal(result.isError, true);
+    assert.match(textOf(result), /propertyId must be numeric/);
+  });
+}

@@ -214,8 +214,9 @@ The tests use Node's built-in test runner (via `tsx`). None of them call a real 
 - `test/auth.test.ts` checks token loading, caching, refresh persistence, and that `token.json` is written owner-only (POSIX).
 - `test/authorize.test.ts` checks the one-time OAuth setup script's callback validation, including the CSRF `state` check.
 - `test/errors.test.ts` checks how Google API failures are turned into tool error messages.
+- `test/secretRedaction.test.ts` drives a real authenticated request (via `google-auth-library`) to a local server that returns a 401, then checks that neither the access token nor the client secret appear anywhere in what `installErrorHandling` logs or in what the MCP client gets back as the tool result.
 - `test/server.test.ts` starts the real server over stdio with dummy credentials and no token. It checks that all 27 tools register, that none look like a write/mutating operation, and that a tool call without a token returns an error result rather than crashing.
-- `test/toolValidation.test.ts` checks that malformed resource identifiers (e.g. a GBP location name or GA4 property ID with an injected `?`/`#`) are rejected before any request is built, using a locally-loadable but fake token so no test ever reaches a real Google API.
+- `test/toolValidation.test.ts` checks that every `gbp_*`/`ga4_*` tool taking a location/account/property identifier rejects a malformed one (e.g. one with an injected `?`/`#`) before any request is built, using a locally-loadable but fake token so no test ever reaches a real Google API.
 
 ## 7. Error handling
 
