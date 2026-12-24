@@ -1,8 +1,10 @@
 # google-mcp
 
-A single, self-hosted MCP server that gives Claude read-only access to **Google Search Console**, **Google Analytics (GA4)**, and **Google Business Profile** for one business — instead of running three separate MCP servers.
+A single, self-hosted [MCP](https://modelcontextprotocol.io) server that gives an MCP client (e.g. Claude Desktop or Claude Code) read-only access to **Google Search Console**, **Google Analytics (GA4)**, and **Google Business Profile** for one business — instead of running three separate MCP servers.
 
-Runs locally as a stdio MCP server (Node.js), launched directly by Claude Desktop/Code. "Self-hosted" means it lives on your machine; there's no public endpoint.
+Runs locally as a stdio MCP server (Node.js), launched directly by the MCP client. "Self-hosted" means it runs on your own machine; there's no public endpoint and no third party ever sees your Google credentials or data.
+
+All tools are **read-only** — nothing in this server can modify your Search Console, GA4, or Business Profile data.
 
 ## Tools exposed
 
@@ -39,7 +41,19 @@ Runs locally as a stdio MCP server (Node.js), launched directly by Claude Deskto
 - `gbp_list_posts` — updates, offers, events: summary, call-to-action, state (LIVE/REJECTED), media (see caveat below)
 - `gbp_list_media` — owner photos/videos with category and view count, or customer-uploaded media with `source: "customer"` (see caveat below)
 
-All tools are read-only. `GSC_SITE_URL`, `GA4_PROPERTY_ID`, and `GBP_LOCATION_NAME` in `.env` are used as defaults so you don't have to pass an ID on every call, but every tool also accepts an explicit override.
+`GSC_SITE_URL`, `GA4_PROPERTY_ID`, and `GBP_LOCATION_NAME` in `.env` are used as defaults so you don't have to pass an ID on every call, but every tool also accepts an explicit override.
+
+## Table of contents
+
+1. [Google Cloud Console setup](#1-google-cloud-console-setup-do-this-first--its-the-slow-part)
+2. [Local setup](#2-local-setup)
+3. [Build and connect to an MCP client](#3-build-and-connect-to-an-mcp-client)
+4. [Development](#4-development)
+5. [Running in production](#5-running-in-production)
+6. [Testing](#6-testing)
+7. [Error handling](#7-error-handling)
+8. [Security](#8-security)
+9. [Known caveats](#9-known-caveats)
 
 ## 1. Google Cloud Console setup (do this first — it's the slow part)
 
@@ -54,16 +68,18 @@ All tools are read-only. `GSC_SITE_URL`, `GA4_PROPERTY_ID`, and `GBP_LOCATION_NA
 3. **Request Business Profile API access**: unlike the other APIs, GBP access isn't instant — Google gates it behind an approval form. Submit it at https://developers.google.com/my-business/content/prereqs#request-access and expect it to take anywhere from a day to a couple of weeks. GSC and GA4 tools will work immediately without this; GBP tools will 403 until it's approved.
 4. **Configure the OAuth consent screen** (APIs & Services → OAuth consent screen):
    - User type: **External**
-   - Keep it in **Testing** mode (avoids Google's verification review, which is only required for public apps) and add your own Google account under **Test users**.
+   - Keep it in **Testing** mode for development (avoids Google's verification review, which is only required for public apps) and add your own Google account under **Test users**. See [Running in production](#5-running-in-production) for why you'll eventually want to publish this.
 5. **Create an OAuth client ID** (APIs & Services → Credentials → Create Credentials → OAuth client ID):
    - Application type: **Desktop app**
    - Copy the generated Client ID and Client Secret.
 
 ## 2. Local setup
 
-```powershell
+```bash
+git clone https://github.com/tonycleveland/google-mcp.git
+cd google-mcp
 npm install
-copy .env.example .env
+cp .env.example .env   # Windows PowerShell: copy .env.example .env
 ```
 
 Edit `.env`:
@@ -74,30 +90,38 @@ Edit `.env`:
 
 Then run the one-time authorization flow:
 
-```powershell
+```bash
 npm run authorize
 ```
 
-This opens your browser, has you sign in with the Google account that manages the GSC property / GA4 property / GBP location, and caches a refresh token to `token.json`. The MCP server itself never opens a browser — only this script does.
+This opens your browser, has you sign in with the Google account that manages the GSC property / GA4 property / GBP location, and caches a refresh token to `token.json`. The MCP server itself never opens a browser — only this script does. It needs a graphical browser on the same machine; see [Running in production](#5-running-in-production) if you plan to run the server somewhere headless.
 
-## 3. Build and wire into Claude
+## 3. Build and connect to an MCP client
 
-```powershell
+```bash
 npm run build
 ```
 
-Point Claude at the **production copy** (`C:\Apps\google-mcp`), not the dev copy. See [Dev and prod copies](#dev-and-prod-copies). For Claude Desktop, add to `%APPDATA%\Claude\claude_desktop_config.json`:
+This compiles to `dist/index.js`. Point your MCP client at that file, not `src/index.ts` — running the compiled output avoids requiring `tsx`/TypeScript at runtime and starts faster.
+
+**Claude Desktop** — add to the config file for your OS:
+
+| OS | Config path |
+|---|---|
+| Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
+| macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
+| Linux | `~/.config/Claude/claude_desktop_config.json` |
 
 ```json
 {
   "mcpServers": {
     "google": {
       "command": "node",
-      "args": ["C:\\Apps\\google-mcp\\dist\\index.js"],
+      "args": ["/absolute/path/to/google-mcp/dist/index.js"],
       "env": {
         "GOOGLE_CLIENT_ID": "...",
         "GOOGLE_CLIENT_SECRET": "...",
-        "TOKEN_PATH": "C:\\Apps\\google-mcp\\token.json",
+        "TOKEN_PATH": "/absolute/path/to/google-mcp/token.json",
         "GSC_SITE_URL": "https://example.com/",
         "GA4_PROPERTY_ID": "123456789",
         "GBP_LOCATION_NAME": "accounts/.../locations/..."
@@ -109,31 +133,47 @@ Point Claude at the **production copy** (`C:\Apps\google-mcp`), not the dev copy
 
 (Env vars here are belt-and-suspenders since `.env` is also loaded via `dotenv` — useful if you ever run `dist/index.js` outside this project directory.)
 
-Restart Claude Desktop. The `gsc_*`, `ga4_*`, and `gbp_*` tools should appear.
+**Claude Code** — run from the project directory:
 
-## 4. Deploying for production
+```bash
+claude mcp add google -- node /absolute/path/to/google-mcp/dist/index.js
+```
 
-This is a single-tenant, stdio-only server — "production" doesn't mean standing up a public endpoint, it means making the local setup durable enough that it doesn't silently break weeks later. There's no remote environment to push to. Instead you harden the machine setup above and keep a separate production copy for Claude to run.
+Restart the client. The `gsc_*`, `ga4_*`, and `gbp_*` tools should appear.
 
-### Dev and prod copies
+## 4. Development
 
-There are two clones of this repo on the machine:
+```bash
+npm run dev         # run src/index.ts directly via tsx, no build step
+npm run typecheck   # tsc --noEmit
+npm test            # see Testing below
+```
 
-| Copy | Path | Purpose |
+GitHub Actions (`.github/workflows/ci.yml`) runs typecheck, build and tests on every push to `main` and on every pull request.
+
+## 5. Running in production
+
+This is a single-tenant, stdio-only server — "production" doesn't mean standing up a public endpoint, it means making the local setup durable enough that it doesn't silently break weeks later. There's no remote environment to deploy to; you harden the machine setup above and keep a stable, known-good copy for your MCP client to launch.
+
+### Keep a separate dev and production checkout
+
+If you actively develop against this server, don't point your MCP client at the checkout you edit day to day — an in-progress change (or a `git pull` mid-edit) shouldn't be able to break the server your client depends on. Keep two checkouts instead:
+
+| Copy | Example path | Purpose |
 |---|---|---|
-| Dev | `C:\Users\tonyc\Source\google-mcp` | Where you edit and run `npm run dev` / `npm test`. Has its own `.env` and `token.json`. |
-| Prod | `C:\Apps\google-mcp` | What Claude's MCP config launches (`dist\index.js`). Changes only by pulling tested commits. |
+| Dev | `~/src/google-mcp` | Where you edit and run `npm run dev` / `npm test`. Has its own `.env` and `token.json`. |
+| Prod | `/opt/google-mcp` (or `C:\Apps\google-mcp` on Windows) | What your MCP client's config launches (`dist/index.js`). Changes only by pulling tested commits. |
 
-To release a change, commit and push from dev, then in prod run:
+To release a change, commit and push from dev, then in the production checkout run:
 
-```powershell
+```bash
 git pull
 npm ci
 npm test
 npm run build
 ```
 
-Then restart Claude so it respawns the server. Prod only ever runs committed code, so `git log -1` in `C:\Apps\google-mcp` shows exactly what's live.
+Then restart your MCP client so it respawns the server. Production only ever runs committed code, so `git log -1` in the production checkout shows exactly what's live.
 
 ### Secrets
 
@@ -143,7 +183,7 @@ Then restart Claude so it respawns the server. Prod only ever runs committed cod
 
 ### OAuth consent screen: move out of Testing
 
-While the consent screen is in **Testing** status, Google expires refresh tokens after **7 days**, regardless of activity. That's fine for development but will silently break a long-running setup — `gsc_*`/`ga4_*`/`gbp_*` calls will start failing with invalid_grant and you'll have to re-run `npm run authorize` interactively.
+While the consent screen is in **Testing** status, Google expires refresh tokens after **7 days**, regardless of activity. That's fine for development but will silently break a long-running setup — `gsc_*`/`ga4_*`/`gbp_*` calls will start failing with `invalid_grant` and you'll have to re-run `npm run authorize` interactively.
 
 For a durable deployment:
 1. Go to **APIs & Services → OAuth consent screen** and publish the app (move from Testing to **In production**).
@@ -153,9 +193,9 @@ For a durable deployment:
 
 ### Stable builds
 
-- Run `npm run build` and point Claude's MCP config at the compiled `dist/index.js` (as shown above), not `tsx src/index.ts` — avoids requiring `tsx`/TypeScript on the runtime machine and starts faster.
+- Run `npm run build` and point your MCP client's config at the compiled `dist/index.js` (as shown above), not `tsx src/index.ts`.
 - `"engines"` in `package.json` pins Node to 24.x, the version this was tested on. Before moving to a new Node major, run `npm test` on it in dev, then widen the range.
-- `dist/` is gitignored, so always run `npm run build` in prod after pulling. Until you rebuild, prod keeps running the old code.
+- `dist/` is gitignored, so always run `npm run build` in the production checkout after pulling. Until you rebuild, production keeps running the old code.
 
 ### Resilience
 
@@ -163,9 +203,9 @@ For a durable deployment:
 - Back up `token.json` and `.env` somewhere other than the repo (password manager, encrypted volume) — if you lose the machine or the file, you must redo the interactive `npm run authorize` flow (needs a browser and the original Google account).
 - If you ever move this to run somewhere headless (a server with no browser), you can't run `npm run authorize` there directly — authorize on a machine with a browser first, then copy the resulting `token.json` over.
 
-## Testing
+## 6. Testing
 
-```powershell
+```bash
 npm test
 ```
 
@@ -173,19 +213,28 @@ The tests use Node's built-in test runner (via `tsx`). None of them call a real 
 - `test/errors.test.ts` checks how Google API failures are turned into tool error messages.
 - `test/server.test.ts` starts the real server over stdio with dummy credentials and no token. It checks that all 27 tools register, and that a tool call without a token returns an error result rather than crashing.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs typecheck, build and tests on every push to `main` and on every PR.
+## 7. Error handling
 
-## Error handling
-
-Every tool is wrapped by `src/errors.ts`, so when a call fails Claude gets an MCP error result that says what to do next, not a raw stack trace:
+Every tool is wrapped by `src/errors.ts`, so when a call fails the client gets an MCP error result that says what to do next, not a raw stack trace:
 - **Expired or revoked refresh token (`invalid_grant`):** says to re-run `npm run authorize` and mentions that Testing mode expires tokens after 7 days.
 - **Disabled API:** says to enable it in Cloud Console.
 - **401, 403, 404 and 429:** each gets its own hint.
 
-The full error is still written to stderr, so it appears in Claude's MCP logs.
+The full error is still written to stderr, so it appears in your MCP client's logs.
 
-## Notes / known caveats
+## 8. Security
+
+- This server is read-only by design — see the scope list in [Known caveats](#9-known-caveats).
+- It never listens on a public port; the OAuth redirect (`http://localhost:53682/oauth2callback`) is only opened during the one-time `npm run authorize` flow and closes itself immediately after.
+- `.env`, `token.json`, and `client_secret_*.json` are all gitignored (see [Secrets](#secrets)). If you fork or redistribute this project, double-check none of those ever get committed.
+- Found a security issue? Please open a GitHub issue or contact the maintainer directly rather than filing a public report with exploit details.
+
+## 9. Known caveats
 
 - **Token refresh** is automatic — `google-auth-library` silently refreshes the access token using the cached refresh token and `auth.ts` persists the new one back to `token.json`. You should only need to run `npm run authorize` again if you revoke access or the refresh token is invalidated.
 - **`gbp_list_reviews`, `gbp_list_posts` and `gbp_list_media`** use the legacy My Business API v4 (`mybusiness.googleapis.com/v4/.../reviews`, `/localPosts`, `/media`) via a raw authorized request, because reviews, posts and media were never ported into the newer typed Business Profile APIs bundled in the `googleapis` npm package. Google has been deprecating parts of v4 over time — if this 404s/403s after you get GBP access approved, that endpoint may have been fully sunset by the time you read this; everything else in `gbp_*` uses the current, supported APIs.
 - **Scopes**: GSC and GA4 use `.readonly` scopes. GBP has no readonly scope — `business.manage` is the only option Google offers, even though we only ever call read methods here. If you want to restrict this further later, Google Cloud's IAM-level restrictions don't apply to end-user OAuth scopes, so the only way to narrow it is to not add `business.manage` at all (and drop the `gbp_*` tools).
+
+## License
+
+[MIT](LICENSE)

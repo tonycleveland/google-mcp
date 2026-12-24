@@ -4,3 +4,4 @@ dist/
 token.json
 client_secret_*.json
 *.log
+.vscode/

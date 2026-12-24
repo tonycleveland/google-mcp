@@ -1,9 +1,20 @@
 {
   "name": "google-mcp",
   "version": "0.1.0",
-  "description": "Self-hosted MCP server exposing Google Search Console, Google Analytics (GA4), and Google Business Profile to Claude",
+  "description": "Self-hosted, read-only MCP server exposing Google Search Console, Google Analytics (GA4), and Google Business Profile",
   "type": "module",
   "main": "dist/index.js",
+  "license": "MIT",
+  "author": "Tony Cleveland",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tonycleveland/google-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tonycleveland/google-mcp/issues"
+  },
+  "homepage": "https://github.com/tonycleveland/google-mcp#readme",
+  "private": true,
   "engines": {
     "node": ">=24 <25"
   },
