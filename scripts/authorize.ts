@@ -6,15 +6,21 @@
  */
 import { createServer } from "node:http";
 import { exec } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { config } from "../src/config.js";
 import { createOAuth2Client, persistToken } from "../src/auth.js";
 
 const client = createOAuth2Client();
 
+// Bound to the one server instance below and checked on the callback so a
+// request from another process/device can't complete this authorization.
+const state = randomBytes(16).toString("hex");
+
 const authUrl = client.generateAuthUrl({
   access_type: "offline",
   prompt: "consent",
   scope: config.scopes,
+  state,
 });
 
 const port = Number(new URL(config.redirectUri).port);
@@ -28,6 +34,12 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url, config.redirectUri);
   const code = url.searchParams.get("code");
   const error = url.searchParams.get("error");
+
+  if (url.searchParams.get("state") !== state) {
+    res.writeHead(400, { "Content-Type": "text/plain" }).end("Invalid state");
+    console.error("Ignored /oauth2callback request with a missing or incorrect state parameter.");
+    return;
+  }
 
   if (error) {
     res.writeHead(400, { "Content-Type": "text/plain" }).end(`Auth error: ${error}`);
@@ -57,7 +69,7 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(port, () => {
+server.listen(port, "127.0.0.1", () => {
   console.log("Opening browser for Google sign-in...");
   console.log(authUrl);
   const opener =
