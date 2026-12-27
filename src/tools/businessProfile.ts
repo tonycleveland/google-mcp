@@ -7,9 +7,9 @@ import { config } from "../config.js";
 function clients() {
   const auth = getAuthClient();
   return {
-    accountMgmt: google.mybusinessaccountmanagement({ version: "v1", auth }),
-    businessInfo: google.mybusinessbusinessinformation({ version: "v1", auth }),
-    performance: google.businessprofileperformance({ version: "v1", auth }),
+    accountMgmt: google.mybusinessaccountmanagement({ version: "v1", auth, rootUrl: config.testApiRootUrl }),
+    businessInfo: google.mybusinessbusinessinformation({ version: "v1", auth, rootUrl: config.testApiRootUrl }),
+    performance: google.businessprofileperformance({ version: "v1", auth, rootUrl: config.testApiRootUrl }),
     auth,
   };
 }
@@ -61,11 +61,15 @@ function accountNameFromLocation(locationName: string): string {
 
 // Reviews, posts and media exist only in the legacy My Business API v4, which
 // has no typed client in googleapis, so call it through the shared OAuth client.
+function v4Url(path: string): string {
+  return `${config.testApiRootUrl ?? "https://mybusiness.googleapis.com"}/v4/${path}`;
+}
+
 async function v4Get(path: string, params: Record<string, unknown>) {
   const { auth } = clients();
   const defined = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined));
   const { data } = await auth.request({
-    url: `https://mybusiness.googleapis.com/v4/${path}`,
+    url: v4Url(path),
     params: Object.keys(defined).length ? defined : undefined,
   });
   return data;
@@ -75,7 +79,7 @@ async function v4Get(path: string, params: Record<string, unknown>) {
 async function v4Post(path: string, body: Record<string, unknown>) {
   const { auth } = clients();
   const { data } = await auth.request({
-    url: `https://mybusiness.googleapis.com/v4/${path}`,
+    url: v4Url(path),
     method: "POST",
     data: body,
   });

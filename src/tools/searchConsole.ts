@@ -7,8 +7,8 @@ import { config } from "../config.js";
 function clients() {
   const auth = getAuthClient();
   return {
-    webmasters: google.webmasters({ version: "v3", auth }),
-    searchconsole: google.searchconsole({ version: "v1", auth }),
+    webmasters: google.webmasters({ version: "v3", auth, rootUrl: config.testApiRootUrl }),
+    searchconsole: google.searchconsole({ version: "v1", auth, rootUrl: config.testApiRootUrl }),
   };
 }
 

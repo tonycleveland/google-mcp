@@ -210,6 +210,7 @@ npm test
 ```
 
 The tests use Node's built-in test runner (via `tsx`). None of them call a real Google API.
+- `test/apiRequestShape.test.ts` points the server at a local mock server (via the test-only `GOOGLEAPIS_TEST_ROOT_URL`/`config.testApiRootUrl` hook) and checks the actual method/path/query/body a few representative `gsc_*`/`ga4_*`/`gbp_*` tools send - e.g. that a GSC `siteUrl` containing `://` lands as one path segment, not extra path structure.
 - `test/config.test.ts` checks required/optional env var handling in `src/config.ts`.
 - `test/auth.test.ts` checks token loading, caching, refresh persistence, and that `token.json` is written owner-only (POSIX).
 - `test/authorize.test.ts` checks the one-time OAuth setup script's callback validation, including the CSRF `state` check.
@@ -217,6 +218,8 @@ The tests use Node's built-in test runner (via `tsx`). None of them call a real 
 - `test/secretRedaction.test.ts` drives a real authenticated request (via `google-auth-library`) to a local server that returns a 401, then checks that neither the access token nor the client secret appear anywhere in what `installErrorHandling` logs or in what the MCP client gets back as the tool result.
 - `test/server.test.ts` starts the real server over stdio with dummy credentials and no token. It checks that all 27 tools register, that none look like a write/mutating operation, and that a tool call without a token returns an error result rather than crashing.
 - `test/toolValidation.test.ts` checks that every `gbp_*`/`ga4_*` tool taking a location/account/property identifier rejects a malformed one (e.g. one with an injected `?`/`#`) before any request is built, using a locally-loadable but fake token so no test ever reaches a real Google API.
+
+**Known limits of this approach**, left as accepted gaps rather than worked around: the real OAuth token-exchange/refresh HTTP round trip with Google (would require either live calls or faking the token endpoint too); `scripts/authorize.ts`'s full `createServer`/`listen`/`process.exit` lifecycle (the script opens a real browser and calls `client.getToken()` against real Google on its success path, and its port is hardcoded rather than test-configurable — only its pure callback-parsing logic is unit tested, in `test/authorize.test.ts`); and verifying `token.json`'s restricted permissions on Windows (NTFS has no POSIX mode bits, so that check is skipped there, not emulated).
 
 ## 7. Error handling
 

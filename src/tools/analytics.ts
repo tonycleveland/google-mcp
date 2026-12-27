@@ -7,9 +7,9 @@ import { config } from "../config.js";
 function clients() {
   const auth = getAuthClient();
   return {
-    data: google.analyticsdata({ version: "v1beta", auth }),
-    admin: google.analyticsadmin({ version: "v1beta", auth }),
-    adminAlpha: google.analyticsadmin({ version: "v1alpha", auth }),
+    data: google.analyticsdata({ version: "v1beta", auth, rootUrl: config.testApiRootUrl }),
+    admin: google.analyticsadmin({ version: "v1beta", auth, rootUrl: config.testApiRootUrl }),
+    adminAlpha: google.analyticsadmin({ version: "v1alpha", auth, rootUrl: config.testApiRootUrl }),
     auth,
   };
 }
@@ -252,7 +252,7 @@ export function registerAnalyticsTools(server: McpServer) {
       // runFunnelReport has no typed method in googleapis, so call it through the shared OAuth client.
       const { auth } = clients();
       const { data } = await auth.request({
-        url: `https://analyticsdata.googleapis.com/v1alpha/${resolvePropertyName(propertyId)}:runFunnelReport`,
+        url: `${config.testApiRootUrl ?? "https://analyticsdata.googleapis.com"}/v1alpha/${resolvePropertyName(propertyId)}:runFunnelReport`,
         method: "POST",
         data: {
           dateRanges,

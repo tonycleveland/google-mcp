@@ -21,4 +21,9 @@ export const config = {
   gscSiteUrl: process.env.GSC_SITE_URL,
   ga4PropertyId: process.env.GA4_PROPERTY_ID,
   gbpLocationName: process.env.GBP_LOCATION_NAME,
+  // Test-only hook: when set, every googleapis client and raw API request
+  // this server makes is redirected here instead of Google's real hosts, so
+  // tests can verify actual request shapes against a local mock server.
+  // Never set this outside of tests.
+  testApiRootUrl: process.env.GOOGLEAPIS_TEST_ROOT_URL,
 };
