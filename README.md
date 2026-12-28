@@ -54,6 +54,7 @@ All tools are **read-only** — nothing in this server can modify your Search Co
 7. [Error handling](#7-error-handling)
 8. [Security](#8-security)
 9. [Known caveats](#9-known-caveats)
+10. [Cross-platform compatibility](#10-cross-platform-compatibility)
 
 ## 1. Google Cloud Console setup (do this first — it's the slow part)
 
@@ -242,6 +243,14 @@ The full error is still written to stderr, so it appears in your MCP client's lo
 - **Token refresh** is automatic — `google-auth-library` silently refreshes the access token using the cached refresh token and `auth.ts` persists the new one back to `token.json`. You should only need to run `npm run authorize` again if you revoke access or the refresh token is invalidated.
 - **`gbp_list_reviews`, `gbp_list_posts` and `gbp_list_media`** use the legacy My Business API v4 (`mybusiness.googleapis.com/v4/.../reviews`, `/localPosts`, `/media`) via a raw authorized request, because reviews, posts and media were never ported into the newer typed Business Profile APIs bundled in the `googleapis` npm package. Google has been deprecating parts of v4 over time — if this 404s/403s after you get GBP access approved, that endpoint may have been fully sunset by the time you read this; everything else in `gbp_*` uses the current, supported APIs.
 - **Scopes**: GSC and GA4 use `.readonly` scopes. GBP has no readonly scope — `business.manage` is the only option Google offers, even though we only ever call read methods here. If you want to restrict this further later, Google Cloud's IAM-level restrictions don't apply to end-user OAuth scopes, so the only way to narrow it is to not add `business.manage` at all (and drop the `gbp_*` tools).
+
+## 10. Cross-platform compatibility
+
+This project preserves support for Windows, macOS, and Linux across installation, OAuth authorization, credential storage, and MCP server operation:
+
+- Use portable Node.js APIs for paths and process handling. Keep npm scripts shell-independent and provide a supported alternative for any OS-specific dependency.
+- Follow each platform's conventions for credential storage and permissions. Preserve environment variable overrides and support authorization without a local graphical browser.
+- Document platform-specific setup and migration steps. Test platform-sensitive changes on all three operating systems in CI.
 
 ## License
 
