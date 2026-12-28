@@ -55,6 +55,7 @@ before(async () => {
     GSC_SITE_URL: "https://example.com/",
     GA4_PROPERTY_ID: "123",
     GBP_LOCATION_NAME: "accounts/1/locations/2",
+    ENABLE_BUSINESS_PROFILE: "true",
   });
 
   client = new Client({ name: "google-mcp-test", version: "0.0.0" });
@@ -91,6 +92,42 @@ test("no tool name suggests a write/mutating operation", async () => {
   const { tools } = await client.listTools();
   for (const t of tools) {
     assert.ok(!writeVerbs.test(t.name), `${t.name} looks like a write operation`);
+  }
+});
+
+test("gbp_* tools are left out unless ENABLE_BUSINESS_PROFILE is set", async () => {
+  const unsetTempDir = mkdtempSync(join(tmpdir(), "google-mcp-test-gbp-off-"));
+  const env: Record<string, string> = Object.fromEntries(
+    Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined),
+  );
+  Object.assign(env, {
+    GOOGLE_CLIENT_ID: "test-client-id",
+    GOOGLE_CLIENT_SECRET: "test-client-secret",
+    TOKEN_PATH: join(unsetTempDir, "missing-token.json"),
+    GSC_SITE_URL: "https://example.com/",
+    GA4_PROPERTY_ID: "123",
+    GBP_LOCATION_NAME: "accounts/1/locations/2",
+  });
+  delete env.ENABLE_BUSINESS_PROFILE;
+
+  const noGbpClient = new Client({ name: "google-mcp-test-gbp-off", version: "0.0.0" });
+  try {
+    await noGbpClient.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: ["--import", "tsx", join(projectRoot, "src", "index.ts")],
+        cwd: projectRoot,
+        env,
+        stderr: "pipe",
+      }),
+    );
+    const { tools } = await noGbpClient.listTools();
+    const names = tools.map((t) => t.name);
+    assert.ok(names.every((n) => !n.startsWith("gbp_")), "no gbp_* tool should be registered by default");
+    assert.deepEqual(names.sort(), EXPECTED_TOOLS.filter((n) => !n.startsWith("gbp_")).sort());
+  } finally {
+    await noGbpClient.close();
+    rmSync(unsetTempDir, { recursive: true, force: true });
   }
 });
 

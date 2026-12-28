@@ -27,7 +27,7 @@ All tools are **read-only** — nothing in this server can modify your Search Co
 - `ga4_run_funnel_report` — step-by-step completion and drop-off (Data API v1alpha)
 - `ga4_run_realtime_report`
 
-**Google Business Profile**
+**Google Business Profile** (opt-in, disabled by default — see note below)
 - `gbp_list_accounts`
 - `gbp_list_locations`
 - `gbp_get_location` — address, phone, hours, categories
@@ -42,6 +42,8 @@ All tools are **read-only** — nothing in this server can modify your Search Co
 - `gbp_list_media` — owner photos/videos with category and view count, or customer-uploaded media with `source: "customer"` (see caveat below)
 
 `GSC_SITE_URL`, `GA4_PROPERTY_ID`, and `GBP_LOCATION_NAME` in `.env` are used as defaults so you don't have to pass an ID on every call, but every tool also accepts an explicit override.
+
+Google has no readonly OAuth scope for Business Profile — `business.manage` is the only option, even though the `gbp_*` tools above only ever read. To keep that broad a grant out of the token unless you actually need it, the `gbp_*` tools and the `business.manage` scope are both left out unless you set `ENABLE_BUSINESS_PROFILE=true` in `.env` **before** running `npm run authorize` (so the scope you request matches the tools you get).
 
 ## Table of contents
 
@@ -88,6 +90,7 @@ Edit `.env`:
 - `GSC_SITE_URL` — your verified Search Console property, e.g. `https://example.com/`
 - `GA4_PROPERTY_ID` — numeric GA4 property ID (find it in GA4 Admin → Property details, or run `ga4_list_account_summaries` once authorized)
 - `GBP_LOCATION_NAME` — leave blank for now; run `gbp_list_accounts` then `gbp_list_locations` after authorizing to find it, then fill in the `accounts/{id}/locations/{id}` value
+- `ENABLE_BUSINESS_PROFILE` — leave `false` unless you need the `gbp_*` tools; set to `true` now, before authorizing, if you do (see the note under [Tools exposed](#tools-exposed))
 
 Then run the one-time authorization flow:
 
@@ -140,7 +143,7 @@ This compiles to `dist/index.js`. Point your MCP client at that file, not `src/i
 claude mcp add google -- node /absolute/path/to/google-mcp/dist/index.js
 ```
 
-Restart the client. The `gsc_*`, `ga4_*`, and `gbp_*` tools should appear.
+Restart the client. The `gsc_*` and `ga4_*` tools should appear (plus `gbp_*` if you set `ENABLE_BUSINESS_PROFILE=true`).
 
 ## 4. Development
 
@@ -150,7 +153,7 @@ npm run typecheck   # tsc --noEmit
 npm test            # see Testing below
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) runs typecheck, build and tests on every push to `main` and on every pull request.
+GitHub Actions (`.github/workflows/ci.yml`) runs typecheck, build and tests on Windows, macOS, and Ubuntu (plus a dependency audit, once per run) on every push to `main` and on every pull request, with read-only, non-persisted checkout credentials and actions pinned to reviewed commit SHAs. Dependabot (`.github/dependabot.yml`) checks weekly for npm and GitHub Actions updates.
 
 ## 5. Running in production
 
@@ -211,13 +214,13 @@ npm test
 ```
 
 The tests use Node's built-in test runner (via `tsx`). None of them call a real Google API.
-- `test/apiRequestShape.test.ts` points the server at a local mock server (via the test-only `GOOGLEAPIS_TEST_ROOT_URL`/`config.testApiRootUrl` hook) and checks the actual method/path/query/body a few representative `gsc_*`/`ga4_*`/`gbp_*` tools send - e.g. that a GSC `siteUrl` containing `://` lands as one path segment, not extra path structure.
-- `test/config.test.ts` checks required/optional env var handling in `src/config.ts`.
+- `test/apiRequestShape.test.ts` points the server at a local mock server (via the test-only `GOOGLEAPIS_TEST_ROOT_URL`/`config.testApiRootUrl` hook, which only takes effect with `NODE_ENV=test` set) and checks the actual method/path/query/body a few representative `gsc_*`/`ga4_*`/`gbp_*` tools send - e.g. that a GSC `siteUrl` containing `://` lands as one path segment, not extra path structure.
+- `test/config.test.ts` checks required/optional env var handling in `src/config.ts`, including that the `business.manage` scope and `GOOGLEAPIS_TEST_ROOT_URL` are only honored under their respective opt-in conditions (`ENABLE_BUSINESS_PROFILE=true`, `NODE_ENV=test`).
 - `test/auth.test.ts` checks token loading, caching, refresh persistence, and that `token.json` is written owner-only (POSIX).
 - `test/authorize.test.ts` checks the one-time OAuth setup script's callback validation, including the CSRF `state` check.
 - `test/errors.test.ts` checks how Google API failures are turned into tool error messages.
 - `test/secretRedaction.test.ts` drives a real authenticated request (via `google-auth-library`) to a local server that returns a 401, then checks that neither the access token nor the client secret appear anywhere in what `installErrorHandling` logs or in what the MCP client gets back as the tool result.
-- `test/server.test.ts` starts the real server over stdio with dummy credentials and no token. It checks that all 27 tools register, that none look like a write/mutating operation, and that a tool call without a token returns an error result rather than crashing.
+- `test/server.test.ts` starts the real server over stdio with dummy credentials and no token. It checks that all 27 tools register when `ENABLE_BUSINESS_PROFILE=true`, that the 12 `gbp_*` tools are left out when it's unset, that no tool name looks like a write/mutating operation, and that a tool call without a token returns an error result rather than crashing.
 - `test/toolValidation.test.ts` checks that every `gbp_*`/`ga4_*` tool taking a location/account/property identifier rejects a malformed one (e.g. one with an injected `?`/`#`) before any request is built, using a locally-loadable but fake token so no test ever reaches a real Google API.
 
 **Known limits of this approach**, left as accepted gaps rather than worked around: the real OAuth token-exchange/refresh HTTP round trip with Google (would require either live calls or faking the token endpoint too); `scripts/authorize.ts`'s full `createServer`/`listen`/`process.exit` lifecycle (the script opens a real browser and calls `client.getToken()` against real Google on its success path, and its port is hardcoded rather than test-configurable — only its pure callback-parsing logic is unit tested, in `test/authorize.test.ts`); and verifying `token.json`'s restricted permissions on Windows (NTFS has no POSIX mode bits, so that check is skipped there, not emulated).
@@ -234,7 +237,9 @@ The full error is still written to stderr, so it appears in your MCP client's lo
 ## 8. Security
 
 - This server is read-only by design — see the scope list in [Known caveats](#9-known-caveats).
-- It never listens on a public port; the OAuth redirect (`http://localhost:53682/oauth2callback`) is only opened during the one-time `npm run authorize` flow and closes itself immediately after.
+- It never listens on a public port; the OAuth redirect (`http://localhost:53682/oauth2callback`) is only opened during the one-time `npm run authorize` flow, which uses [PKCE](https://developers.google.com/identity/protocols/oauth2/native-app) (in addition to the CSRF `state` check) so an intercepted authorization code can't be redeemed on its own, times out and exits after 5 minutes if nobody completes it, and closes itself immediately after.
+- `GOOGLEAPIS_TEST_ROOT_URL`, used by the test suite to redirect requests to a local mock server, only has any effect when `NODE_ENV=test` — a value left in a real launch environment can't redirect authenticated requests elsewhere.
+- Business Profile access (`gbp_*` tools, the `business.manage` scope) is opt-in via `ENABLE_BUSINESS_PROFILE` — see the note under [Tools exposed](#tools-exposed). Off by default so a compromised token can't manage your profile if you only need GSC/GA4.
 - `.env`, `token.json`, and `client_secret_*.json` are all gitignored (see [Secrets](#secrets)). If you fork or redistribute this project, double-check none of those ever get committed.
 - Found a security issue? Please open a GitHub issue or contact the maintainer directly rather than filing a public report with exploit details.
 
@@ -242,7 +247,8 @@ The full error is still written to stderr, so it appears in your MCP client's lo
 
 - **Token refresh** is automatic — `google-auth-library` silently refreshes the access token using the cached refresh token and `auth.ts` persists the new one back to `token.json`. You should only need to run `npm run authorize` again if you revoke access or the refresh token is invalidated.
 - **`gbp_list_reviews`, `gbp_list_posts` and `gbp_list_media`** use the legacy My Business API v4 (`mybusiness.googleapis.com/v4/.../reviews`, `/localPosts`, `/media`) via a raw authorized request, because reviews, posts and media were never ported into the newer typed Business Profile APIs bundled in the `googleapis` npm package. Google has been deprecating parts of v4 over time — if this 404s/403s after you get GBP access approved, that endpoint may have been fully sunset by the time you read this; everything else in `gbp_*` uses the current, supported APIs.
-- **Scopes**: GSC and GA4 use `.readonly` scopes. GBP has no readonly scope — `business.manage` is the only option Google offers, even though we only ever call read methods here. If you want to restrict this further later, Google Cloud's IAM-level restrictions don't apply to end-user OAuth scopes, so the only way to narrow it is to not add `business.manage` at all (and drop the `gbp_*` tools).
+- **Scopes**: GSC and GA4 use `.readonly` scopes. GBP has no readonly scope — `business.manage` is the only option Google offers, even though we only ever call read methods here. That's why it's opt-in (see [Tools exposed](#tools-exposed)); if you've enabled it and want to narrow things later, Google Cloud's IAM-level restrictions don't apply to end-user OAuth scopes, so the only way to drop `business.manage` is to set `ENABLE_BUSINESS_PROFILE=false` and re-run `npm run authorize`.
+- **Already-authorized tokens don't shrink or grow their own scopes.** Flipping `ENABLE_BUSINESS_PROFILE` only changes what the *next* `npm run authorize` requests — a cached `token.json` keeps whatever scopes it was issued with until you re-authorize.
 
 ## 10. Cross-platform compatibility
 

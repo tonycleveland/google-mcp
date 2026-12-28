@@ -68,6 +68,11 @@ before(async () => {
     GSC_SITE_URL: "https://example.com/",
     GA4_PROPERTY_ID: "123",
     GBP_LOCATION_NAME: "accounts/1/locations/2",
+    ENABLE_BUSINESS_PROFILE: "true",
+    // config.ts only honors GOOGLEAPIS_TEST_ROOT_URL when NODE_ENV=test, so a
+    // stray value in a real launch environment can't redirect authenticated
+    // requests elsewhere - this is what opts this subprocess into that.
+    NODE_ENV: "test",
     GOOGLEAPIS_TEST_ROOT_URL: `http://127.0.0.1:${port}`,
   });
 

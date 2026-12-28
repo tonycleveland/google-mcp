@@ -31,6 +31,7 @@ test("applies defaults and leaves optional fields undefined when unset", async (
   delete process.env.GSC_SITE_URL;
   delete process.env.GA4_PROPERTY_ID;
   delete process.env.GBP_LOCATION_NAME;
+  delete process.env.ENABLE_BUSINESS_PROFILE;
 
   const { config } = await freshImport();
 
@@ -41,10 +42,10 @@ test("applies defaults and leaves optional fields undefined when unset", async (
   assert.equal(config.gscSiteUrl, undefined);
   assert.equal(config.ga4PropertyId, undefined);
   assert.equal(config.gbpLocationName, undefined);
+  assert.equal(config.enableBusinessProfile, false);
   assert.deepEqual(config.scopes, [
     "https://www.googleapis.com/auth/webmasters.readonly",
     "https://www.googleapis.com/auth/analytics.readonly",
-    "https://www.googleapis.com/auth/business.manage",
   ]);
 });
 
@@ -62,4 +63,44 @@ test("honors explicit overrides for optional fields", async () => {
   assert.equal(config.gscSiteUrl, "https://example.com/");
   assert.equal(config.ga4PropertyId, "123456789");
   assert.equal(config.gbpLocationName, "accounts/1/locations/2");
+});
+
+test("leaves out the business.manage scope unless ENABLE_BUSINESS_PROFILE=true", async () => {
+  process.env.GOOGLE_CLIENT_ID = "test-client-id";
+  process.env.GOOGLE_CLIENT_SECRET = "test-client-secret";
+  delete process.env.ENABLE_BUSINESS_PROFILE;
+
+  const { config } = await freshImport();
+
+  assert.equal(config.enableBusinessProfile, false);
+  assert.deepEqual(config.scopes, [
+    "https://www.googleapis.com/auth/webmasters.readonly",
+    "https://www.googleapis.com/auth/analytics.readonly",
+  ]);
+});
+
+test("includes the business.manage scope when ENABLE_BUSINESS_PROFILE=true", async () => {
+  process.env.GOOGLE_CLIENT_ID = "test-client-id";
+  process.env.GOOGLE_CLIENT_SECRET = "test-client-secret";
+  process.env.ENABLE_BUSINESS_PROFILE = "true";
+
+  const { config } = await freshImport();
+
+  assert.equal(config.enableBusinessProfile, true);
+  assert.ok(config.scopes.includes("https://www.googleapis.com/auth/business.manage"));
+});
+
+test("only honors GOOGLEAPIS_TEST_ROOT_URL when NODE_ENV=test", async () => {
+  process.env.GOOGLE_CLIENT_ID = "test-client-id";
+  process.env.GOOGLE_CLIENT_SECRET = "test-client-secret";
+  process.env.GOOGLEAPIS_TEST_ROOT_URL = "http://127.0.0.1:9";
+
+  process.env.NODE_ENV = "production";
+  assert.equal((await freshImport()).config.testApiRootUrl, undefined);
+
+  process.env.NODE_ENV = "test";
+  assert.equal((await freshImport()).config.testApiRootUrl, "http://127.0.0.1:9");
+
+  delete process.env.GOOGLEAPIS_TEST_ROOT_URL;
+  delete process.env.NODE_ENV;
 });

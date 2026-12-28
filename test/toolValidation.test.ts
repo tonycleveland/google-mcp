@@ -40,6 +40,7 @@ before(async () => {
     GSC_SITE_URL: "https://example.com/",
     GA4_PROPERTY_ID: "123",
     GBP_LOCATION_NAME: "accounts/1/locations/2",
+    ENABLE_BUSINESS_PROFILE: "true",
   });
 
   client = new Client({ name: "google-mcp-validation-test", version: "0.0.0" });
