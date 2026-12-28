@@ -5,11 +5,13 @@
  * TOKEN_PATH so the MCP server itself never needs a browser.
  */
 import { createServer } from "node:http";
-import { exec } from "node:child_process";
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { config } from "../src/config.js";
 import { createOAuth2Client, persistToken } from "../src/auth.js";
+
+const CALLBACK_TIMEOUT_MS = 5 * 60 * 1000;
 
 export type CallbackResult =
   | { ok: true; code: string }
@@ -38,8 +40,12 @@ export function parseCallback(url: URL, expectedState: string): CallbackResult {
   return { ok: true, code };
 }
 
-export function openerCommand(platform: NodeJS.Platform, url: string): string {
-  return platform === "win32" ? `start "" "${url}"` : platform === "darwin" ? `open "${url}"` : `xdg-open "${url}"`;
+// Returns an argv to spawn directly (never a shell string), so the URL can't be
+// interpreted by a shell even though it's attacker-influenced in principle.
+export function openerSpec(platform: NodeJS.Platform, url: string): { command: string; args: string[] } {
+  if (platform === "win32") return { command: "cmd.exe", args: ["/c", "start", "", url] };
+  if (platform === "darwin") return { command: "open", args: [url] };
+  return { command: "xdg-open", args: [url] };
 }
 
 async function main() {
@@ -49,12 +55,20 @@ async function main() {
   // request from another process/device can't complete this authorization.
   const state = randomBytes(16).toString("hex");
 
+  // PKCE: binds the authorization code to this run, so a code intercepted in
+  // transit (e.g. from local logs or browser history) can't be redeemed by
+  // itself - redeeming it also requires codeVerifier, which never leaves this
+  // process until the exchange below.
+  const { codeVerifier, codeChallenge } = await client.generateCodeVerifierAsync();
+
   const authUrl = client.generateAuthUrl({
     access_type: "offline",
     prompt: "consent",
     scope: config.scopes,
     state,
-  });
+    code_challenge: codeChallenge,
+    code_challenge_method: "S256",
+  } as Parameters<typeof client.generateAuthUrl>[0]);
 
   const port = Number(new URL(config.redirectUri).port);
 
@@ -76,6 +90,7 @@ async function main() {
       if (result.reason === "oauth_error") {
         res.writeHead(400, { "Content-Type": "text/plain" }).end(`Auth error: ${result.error}`);
         console.error(`Authorization failed: ${result.error}`);
+        clearTimeout(timeout);
         server.close();
         process.exit(1);
       }
@@ -84,7 +99,7 @@ async function main() {
     }
 
     try {
-      const { tokens } = await client.getToken(result.code);
+      const { tokens } = await client.getToken({ code: result.code, codeVerifier });
       persistToken(tokens);
       res
         .writeHead(200, { "Content-Type": "text/plain" })
@@ -94,15 +109,27 @@ async function main() {
       res.writeHead(500, { "Content-Type": "text/plain" }).end("Token exchange failed");
       console.error(err);
     } finally {
+      clearTimeout(timeout);
       server.close();
       process.exit(0);
     }
   });
 
+  // Give up if nobody completes the flow, rather than leaving a local listener
+  // (and the open browser tab/auth code) around indefinitely.
+  const timeout = setTimeout(() => {
+    console.error(`No authorization received within ${CALLBACK_TIMEOUT_MS / 60000} minutes; exiting.`);
+    server.close();
+    process.exit(1);
+  }, CALLBACK_TIMEOUT_MS);
+
   server.listen(port, "127.0.0.1", () => {
     console.log("Opening browser for Google sign-in...");
     console.log(authUrl);
-    exec(openerCommand(process.platform, authUrl));
+    const { command, args } = openerSpec(process.platform, authUrl);
+    execFile(command, args, (err) => {
+      if (err) console.error("Could not open a browser automatically; open the URL above manually.");
+    });
   });
 }
 

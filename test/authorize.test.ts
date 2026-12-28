@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 process.env.GOOGLE_CLIENT_ID ??= "test-client-id";
 process.env.GOOGLE_CLIENT_SECRET ??= "test-client-secret";
 
-const { parseCallback, openerCommand } = await import("../scripts/authorize.js");
+const { parseCallback, openerSpec } = await import("../scripts/authorize.js");
 
 test("accepts a callback whose state matches what we generated", () => {
   const result = parseCallback(new URL("http://127.0.0.1:53682/oauth2callback?state=abc&code=xyz"), "abc");
@@ -46,8 +46,17 @@ test("rejects a matching-state callback that's missing the code", () => {
   assert.deepEqual(result, { ok: false, reason: "missing_code" });
 });
 
-test("opener command is platform-specific and quotes the URL", () => {
-  assert.equal(openerCommand("win32", "https://accounts.google.com/x"), 'start "" "https://accounts.google.com/x"');
-  assert.equal(openerCommand("darwin", "https://accounts.google.com/x"), 'open "https://accounts.google.com/x"');
-  assert.equal(openerCommand("linux", "https://accounts.google.com/x"), 'xdg-open "https://accounts.google.com/x"');
+test("opener spec is platform-specific and passes the URL as its own argument, not shell text", () => {
+  assert.deepEqual(openerSpec("win32", "https://accounts.google.com/x"), {
+    command: "cmd.exe",
+    args: ["/c", "start", "", "https://accounts.google.com/x"],
+  });
+  assert.deepEqual(openerSpec("darwin", "https://accounts.google.com/x"), {
+    command: "open",
+    args: ["https://accounts.google.com/x"],
+  });
+  assert.deepEqual(openerSpec("linux", "https://accounts.google.com/x"), {
+    command: "xdg-open",
+    args: ["https://accounts.google.com/x"],
+  });
 });
